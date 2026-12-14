@@ -1,0 +1,321 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'yuzhohg@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUser(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'role',
+          'onboardingCompleted',
+          'totalGenerations',
+          'totalCharacters',
+          'loginCount',
+          'createdAt',
+          'lastLoginAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'role',
+          'onboardingCompleted',
+          'totalGenerations',
+          'totalCharacters',
+          'loginCount',
+          'planId',
+          'monthlyCharLimit',
+          'monthlyCharsUsed',
+          'usageMonth',
+          'requestedPlanId',
+          'planDurationDays',
+          'planExpiresAt',
+          'paymentMethod',
+          'inboxTitle',
+          'inboxBody',
+          'inboxUnread',
+          'inboxPlanId',
+          'inboxSentAt',
+          'createdAt',
+          'lastLoginAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.role in ['user', 'admin']
+        && data.onboardingCompleted is bool
+        && data.totalGenerations is int && data.totalGenerations >= 0
+        && data.totalCharacters is int && data.totalCharacters >= 0
+        && data.loginCount is int && data.loginCount >= 1
+        && (!('planId' in data) || data.planId in ['free', 'starter_100k', 'pro_200k'])
+        && (!('monthlyCharLimit' in data) || (data.monthlyCharLimit is int && data.monthlyCharLimit in [10000, 100000, 200000]))
+        && (!('monthlyCharsUsed' in data) || (data.monthlyCharsUsed is int && data.monthlyCharsUsed >= 0 && data.monthlyCharsUsed <= 10000000))
+        && (!('usageMonth' in data) || (data.usageMonth is string && data.usageMonth.size() >= 6 && data.usageMonth.size() <= 10 && data.usageMonth.matches('^20[0-9]{2}-[01][0-9]$')))
+        && (!('requestedPlanId' in data) || data.requestedPlanId in ['none', 'starter_100k', 'pro_200k'])
+        && (!('planDurationDays' in data) || (data.planDurationDays is int && data.planDurationDays >= 0 && data.planDurationDays <= 365))
+        && (!('planExpiresAt' in data) || (data.planExpiresAt is int && data.planExpiresAt >= 0))
+        && (!('paymentMethod' in data) || (data.paymentMethod is string && data.paymentMethod.size() <= 60))
+        && (!('inboxTitle' in data) || (data.inboxTitle is string && data.inboxTitle.size() <= 140))
+        && (!('inboxBody' in data) || (data.inboxBody is string && data.inboxBody.size() <= 800))
+        && (!('inboxUnread' in data) || data.inboxUnread is bool)
+        && (!('inboxPlanId' in data) || data.inboxPlanId in ['free', 'starter_100k', 'pro_200k'])
+        && (!('inboxSentAt' in data) || data.inboxSentAt is timestamp)
+        && data.createdAt is timestamp
+        && data.lastLoginAt is timestamp;
+    }
+
+    function isValidAdminDoc(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll([
+          'userId',
+          'userName',
+          'actionType',
+          'charCount',
+          'voiceName',
+          'modelUsed',
+          'status',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'userName',
+          'actionType',
+          'charCount',
+          'voiceName',
+          'modelUsed',
+          'status',
+          'createdAt'
+        ])
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && data.actionType in ['login', 'tts_single', 'tts_dialogue', 'translate', 'polish', 'export_video', 'video_dub']
+        && data.charCount is int && data.charCount >= 0 && data.charCount <= 10000
+        && data.voiceName is string && data.voiceName.size() <= 64
+        && data.modelUsed is string && data.modelUsed.size() <= 64
+        && data.status in ['success', 'error']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidClip(data, clipId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'mode',
+          'title',
+          'textPreview',
+          'fullText',
+          'voiceName',
+          'styleLabel',
+          'stylePrompt',
+          'quality',
+          'modelUsed',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'mode',
+          'title',
+          'textPreview',
+          'fullText',
+          'voiceName',
+          'styleLabel',
+          'stylePrompt',
+          'quality',
+          'modelUsed',
+          'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == clipId
+        && isValidId(data.userId)
+        && data.mode in ['single', 'dialogue']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.textPreview is string && data.textPreview.size() >= 1 && data.textPreview.size() <= 240
+        && data.fullText is string && data.fullText.size() >= 1 && data.fullText.size() <= 10000
+        && data.voiceName in ['Kore', 'Charon', 'Zephyr', 'Puck', 'Fenrir']
+        && data.styleLabel is string && data.styleLabel.size() >= 1 && data.styleLabel.size() <= 120
+        && data.stylePrompt is string && data.stylePrompt.size() >= 1 && data.stylePrompt.size() <= 1000
+        && data.quality in ['expressive', 'fast']
+        && data.modelUsed is string && data.modelUsed.size() >= 1 && data.modelUsed.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Match Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().lastLoginAt == request.time
+        && (
+          isBootstrappedAdmin()
+          || (
+            incoming().role == 'user'
+            && (!('planId' in incoming()) || incoming().planId == 'free')
+            && (!('monthlyCharLimit' in incoming()) || incoming().monthlyCharLimit == 10000)
+            && !('planDurationDays' in incoming())
+            && !('planExpiresAt' in incoming())
+            && !('paymentMethod' in incoming())
+            && !('inboxTitle' in incoming())
+            && !('inboxBody' in incoming())
+            && !('inboxUnread' in incoming())
+            && !('inboxPlanId' in incoming())
+            && !('inboxSentAt' in incoming())
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().lastLoginAt == request.time
+        && (
+          (
+            isAdmin()
+            && (!('inboxSentAt' in incoming()) || ('inboxSentAt' in existing() && incoming().inboxSentAt == existing().inboxSentAt) || incoming().inboxSentAt == request.time)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'photoURL',
+              'role',
+              'onboardingCompleted',
+              'totalGenerations',
+              'totalCharacters',
+              'loginCount',
+              'planId',
+              'monthlyCharLimit',
+              'monthlyCharsUsed',
+              'usageMonth',
+              'requestedPlanId',
+              'planDurationDays',
+              'planExpiresAt',
+              'paymentMethod',
+              'inboxTitle',
+              'inboxBody',
+              'inboxUnread',
+              'inboxPlanId',
+              'inboxSentAt',
+              'lastLoginAt'
+            ])
+          )
+          || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().email == existing().email
+            && (!('monthlyCharsUsed' in incoming()) || !('monthlyCharsUsed' in existing()) || !('usageMonth' in existing()) || incoming().usageMonth != existing().usageMonth || incoming().monthlyCharsUsed >= existing().monthlyCharsUsed)
+            && (!('inboxUnread' in incoming()) || incoming().inboxUnread == false || ('inboxUnread' in existing() && incoming().inboxUnread == existing().inboxUnread))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'photoURL',
+              'onboardingCompleted',
+              'totalGenerations',
+              'totalCharacters',
+              'loginCount',
+              'monthlyCharsUsed',
+              'usageMonth',
+              'requestedPlanId',
+              'inboxUnread',
+              'lastLoginAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isBootstrappedAdmin()
+        && isValidId(userId)
+        && isValidAdminDoc(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow update: if isBootstrappedAdmin()
+        && isValidId(userId)
+        && isValidAdminDoc(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email']);
+      allow delete: if isBootstrappedAdmin() && isValidId(userId);
+    }
+
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidActivityLog(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    match /clips/{clipId} {
+      allow get: if isValidId(clipId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(clipId)
+        && isValidClip(incoming(), clipId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(clipId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+    }
+  }
+}

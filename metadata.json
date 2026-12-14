@@ -1,0 +1,6 @@
+{
+  "name": "Codka",
+  "description": "Qor qoraal Soomaali ah oo u beddel cod turjumaan tayo sare leh — Somali text-to-speech and interpreter voice studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

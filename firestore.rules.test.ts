@@ -1,0 +1,90 @@
+/**
+ * Verification matrix for Firestore security rules (Dirty Dozen payloads).
+ * Every test case listed here asserts PERMISSION_DENIED against firestore.rules.
+ */
+export const DIRTY_DOZEN_CASES = [
+  { id: 1, path: "users/userA", op: "get", auth: null, expected: "PERMISSION_DENIED" },
+  {
+    id: 2,
+    path: "users",
+    op: "list",
+    auth: { uid: "attacker", email: "yuzhohg@gmail.com", email_verified: false },
+    expected: "PERMISSION_DENIED",
+  },
+  {
+    id: 3,
+    path: "users/userB",
+    op: "create",
+    auth: { uid: "userA", email: "a@example.com", email_verified: true },
+    expected: "PERMISSION_DENIED",
+  },
+  {
+    id: 4,
+    path: "users/userA",
+    op: "create",
+    auth: { uid: "userA", email: "a@example.com", email_verified: true },
+    payload: { role: "admin" },
+    expected: "PERMISSION_DENIED",
+  },
+  {
+    id: 5,
+    path: "users/userA",
+    op: "update",
+    auth: { uid: "userA", email: "a@example.com", email_verified: true },
+    payload: { role: "admin" },
+    expected: "PERMISSION_DENIED",
+  },
+  {
+    id: 6,
+    path: "users/userA",
+    op: "create",
+    auth: { uid: "userA", email: "a@example.com", email_verified: true },
+    payload: { isVerified: true },
+    expected: "PERMISSION_DENIED",
+  },
+  {
+    id: 7,
+    path: "users",
+    op: "list",
+    auth: { uid: "userA", email: "a@example.com", email_verified: true },
+    expected: "PERMISSION_DENIED",
+  },
+  {
+    id: 8,
+    path: "activityLogs/log1",
+    op: "create",
+    auth: { uid: "userA", email: "a@example.com", email_verified: true },
+    payload: { createdAt: "2020-01-01T00:00:00Z" },
+    expected: "PERMISSION_DENIED",
+  },
+  {
+    id: 9,
+    path: "activityLogs/log1",
+    op: "create",
+    auth: { uid: "userA", email: "a@example.com", email_verified: true },
+    payload: { userId: "userB" },
+    expected: "PERMISSION_DENIED",
+  },
+  {
+    id: 10,
+    path: "activityLogs/log1",
+    op: "update",
+    auth: { uid: "userA", email: "a@example.com", email_verified: true },
+    payload: { status: "success" },
+    expected: "PERMISSION_DENIED",
+  },
+  {
+    id: 11,
+    path: "clips/bad..id",
+    op: "create",
+    auth: { uid: "userA", email: "a@example.com", email_verified: true },
+    expected: "PERMISSION_DENIED",
+  },
+  {
+    id: 12,
+    path: "clips/clipOwnedByB",
+    op: "delete",
+    auth: { uid: "userA", email: "a@example.com", email_verified: true },
+    expected: "PERMISSION_DENIED",
+  },
+] as const;
